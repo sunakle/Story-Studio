@@ -34,12 +34,13 @@
 
 ## Оформление
 
-Земля, река и фасады района собраны из готовых тайлов Kenney. В личном оформлении используются четырёхсторонние анимации персонажей и интерьеры LimeZu, а также предметы PP Furniture. Установщик содержит общедоступное оформление Kenney. Личные архивы хранятся у владельца. [Modern Interiors](https://limezu.itch.io/moderninteriors)
+Встроенная карта использует тайлы Kenney. Для личного оформления улиц можно подключить пейзаж Pixel Plains из изображения `2qWZHE.png`. Меняются трава, опушки, деревья, тропинки и берега. Интерьеры, мебель и анимации персонажей загружаются из отдельных локальных наборов LimeZu и PP Furniture. [Modern Interiors](https://limezu.itch.io/moderninteriors)
 
 Для переноса личного оформления на другой ПК выполните в папке исходников StoryForge:
 
 ```powershell
 py tools/import-office-skin.py "C:\путь\Modern_Interiors_Free_v2.2.zip" --furniture "C:\путь\PPFurniturePackV1-FreeVer.rar"
+py tools/import-office-outdoors.py "C:\путь\2qWZHE.png"
 ```
 
 Для импорта нужны Python с Pillow и UnRAR для необязательного RAR-файла мебели. Параметр `--dry-run` показывает число файлов до установки. При следующем открытии StoryForge подхватит графику из пользовательского профиля.

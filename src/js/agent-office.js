@@ -4,6 +4,12 @@ import {officeLevels} from './agent-office-levels.js';
 
 const unit=24;
 const kenney=new URL('../assets/rpg/kenney-tiny-rpg.png',import.meta.url).href;
+// The personal outdoor atlas is sparse. Empty pixels within the nine tree
+// quadrants are intentional; only the listed cells replace their base tiles.
+const outdoorTiles=new Set([
+  0,1,2,4,5,6,7,8,12,13,14,18,19,20,24,25,26,28,29,30,31,32,36,37,38,43,
+  264,265,266,267,268,269,270,271,272,
+]);
 const roles=['collector','reviewer','verifier'];
 const names={collector:['Сборщик','Collector'],reviewer:['Проверяющий','Reviewer'],verifier:['Второй проверяющий','Second reviewer']};
 const directions=['right','up','left','down'];
@@ -88,8 +94,14 @@ function applyTile(el,def,art,level){
       return;
     }
   }
-  const id=Number.isInteger(tile.tile)?tile.tile:0;
-  el.style.backgroundImage='url("'+kenney+'")';el.style.backgroundSize='1200% 2300%';
+  const baseId=Number.isInteger(tile.tile)?tile.tile:0;
+  const outdoorId=tile.outdoorTile ?? baseId;
+  const extra=Number.isInteger(tile.outdoorTile) && ((outdoorId>=196 && outdoorId<=204) ||
+    (outdoorId>=216 && outdoorId<=224) || (outdoorId>=230 && outdoorId<=240));
+  const useOutdoor=level==='district' && art?.atlases?.outdoors && !crop && !skin && (extra || outdoorTiles.has(outdoorId));
+  const id=useOutdoor?outdoorId:baseId;
+  el.style.backgroundImage=useOutdoor?'var(--office-outdoors)':'url("'+kenney+'")';
+  el.style.backgroundSize='1200% 2300%';
   el.style.backgroundPosition=((id%12)/11*100)+'% '+(Math.floor(id/12)/22*100)+'%';
 }
 
@@ -123,13 +135,16 @@ export function createAgentOffice(root,{onAgent}={}) {
   function box(node,x,y,w=1,h=1){Object.assign(node.style,{left:x*unit+'px',top:y*unit+'px',width:w*unit+'px',height:h*unit+'px'});}
   function drawMap(){
     const level=officeLevels[visibleLevel],nodes=document.createDocumentFragment();
-    scene.dataset.level=visibleLevel;location.textContent=t(...level.name);outside.hidden=visibleLevel==='district';
+    scene.dataset.level=visibleLevel;
+    scene.dataset.officeTextures=visibleLevel==='district'&&art?.atlases?.outdoors?'outdoors':'bundled';
+    location.textContent=t(...level.name);outside.hidden=visibleLevel==='district';
     for(const [y,row] of level.ground.entries())for(let x=0;x<row.length;x++){
       const tile=element('div','agent-office-tile');tile.setAttribute('aria-hidden','true');
       box(tile,x,y);applyTile(tile,level.tiles[row[x]],art,visibleLevel);nodes.append(tile);
     }
     const f=level.furniture,src=png(art?.rooms?.[visibleLevel]?.furniture)||png(art?.stations?.[visibleLevel]);
     for(const p of level.props||[]){
+      if(p.atlasOnly && !png(art?.atlases?.[p.atlas]))continue;
       if(f && src && p.skin==='furniture')continue;
       const tile=element('div','agent-office-prop');tile.setAttribute('aria-hidden','true');
       box(tile,p.x-(p.offsetX||0),p.y-(p.offsetY||0),p.w||1,p.h||1);applyTile(tile,p,art,visibleLevel);
@@ -148,16 +163,22 @@ export function createAgentOffice(root,{onAgent}={}) {
       }
     }
     for(const d of level.doors){
-      if(d.hit){
+      const area=d.hit && (Array.isArray(d.hit)?d.hit:[d.hit.x,d.hit.y,d.hit.w,d.hit.h]);
+      if(area){
         const region=element('button','agent-office-house');
         region.type='button';region.dataset.officeHouse=d.to;region.tabIndex=-1;
         region.setAttribute('aria-label',t(...officeLevels[d.to].name));
-        const area=Array.isArray(d.hit)?d.hit:[d.hit.x,d.hit.y,d.hit.w,d.hit.h];
         box(region,...area);region.onclick=()=>viewLevel(d.to);nodes.append(region);
       }
       const b=control('enter',visibleLevel==='district'?t(...officeLevels[d.to].name):t('Выход','Exit'));
       b.classList.add('agent-office-door');b.dataset.officeEnter=d.to;b.title=b.textContent;
-      b.style.left=(d.x+.5)*unit+'px';b.style.top=(d.y+.5)*unit+'px';
+      if(area && scene.dataset.officeTextures==='outdoors'){
+        b.classList.add('agent-office-roof-sign');
+        b.style.left=(area[0]+area[2]/2)*unit+'px';
+        b.style.top=(area[1]+.12)*unit+'px';
+      }else{
+        b.style.left=(d.x+.5)*unit+'px';b.style.top=(d.y+.5)*unit+'px';
+      }
       if(visibleLevel!=='district')b.classList.add('agent-office-exit');
       b.addEventListener('click',()=>viewLevel(d.to));nodes.append(b);
     }
@@ -353,7 +374,11 @@ export function createAgentOffice(root,{onAgent}={}) {
       if(!actors.has(role))newActor(role);
     }
     if(art!==(assets||null)||!painted){
-      art=assets||null;drawMap();
+      art=assets||null;
+      const outdoors=png(art?.atlases?.outdoors);
+      if(outdoors)scene.style.setProperty('--office-outdoors','url("'+outdoors+'")');
+      else scene.style.removeProperty('--office-outdoors');
+      drawMap();
       for(const a of actors.values())a.source=null;
     }
     if(seen){

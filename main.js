@@ -725,7 +725,7 @@ function registerSettingsIpc() {
     }
     const atlases = {};
     for (const [name,[width,height]] of Object.entries({
-      room:[272,368],interior:[256,1424],furniture:[480,496],pumpkins:[272,32],soil:[1824,768],wood:[544,416],
+      outdoors:[192,368],room:[272,368],interior:[256,1424],furniture:[480,496],pumpkins:[272,32],soil:[1824,768],wood:[544,416],
     })) {
       const sprite = await localSprite('atlas-' + name, width, height);
       if (sprite) atlases[name] = sprite;

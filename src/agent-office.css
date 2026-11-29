@@ -21,6 +21,13 @@
   padding:calc(2px * var(--office-label-scale,1)) calc(7px * var(--office-label-scale,1));
 }
 .observatory button.agent-office-exit { transform:translate(-50%,-48%); }
+.observatory button.agent-office-roof-sign {
+  transform:translateX(-50%); min-height:0; padding:1px 6px;
+  font-size:calc(12px * var(--office-label-scale,1)); line-height:1.3;
+  color:#fff9e8; background:#24261feb; border:1px solid #cec5a688;
+}
+.observatory button.agent-office-roof-sign:hover { background:#20221c; border-color:#f3dcaa; }
+.observatory button.agent-office-roof-sign:focus-visible { outline:2px solid #ffe8af; outline-offset:2px; }
 .observatory button.agent-office-actor {
   position:absolute; left:0; top:0; display:flex; align-items:flex-end; justify-content:center;
   width:25px; height:47px; min-height:0; padding:0; margin:0; border:0; background:transparent;

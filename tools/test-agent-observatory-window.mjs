@@ -99,6 +99,13 @@ async function captureOffice(label=''){
 }
 async function inspectDistrict(){
   await level('district').waitFor();
+  const personalLandscape=officeAssets && await fs.access(path.join(officeAssets,'agent-office-atlas-outdoors.png')).then(()=>true,()=>false);
+  if(personalLandscape){
+    await q('[data-level="district"][data-office-textures="outdoors"]').waitFor();
+    const count=await q('.agent-office-tile').evaluateAll(elements=>elements.filter(el=>
+      el.style.backgroundImage.includes('--office-outdoors') && getComputedStyle(el).backgroundImage.includes('data:image/png')).length);
+    assert.ok(count>600,'custom streets, grass and water are visible across the district');
+  }
   const scene=await level('district').boundingBox();
   assert.ok(scene.height>180 && scene.width>260,'the district is a map workspace');
   await captureOffice();
@@ -106,6 +113,9 @@ async function inspectDistrict(){
     const entrance=id==='queue'?'[data-office-house="queue"]':'[data-office-enter="'+id+'"]';
     await q(entrance).click();
     await level(id).waitFor();
+    if(personalLandscape){
+      assert.equal(await q('.agent-office-tile').evaluateAll(nodes=>nodes.some(n=>n.style.backgroundImage.includes('--office-outdoors'))),false);
+    }
     if(['browser','archive'].includes(id))await captureOffice(id);
     await q('[data-office-act="outside"]').click();
     await level('district').waitFor();
