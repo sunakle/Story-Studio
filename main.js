@@ -13,6 +13,7 @@ const { startAliceEndpoint } = require('./src/native/alice-dictation.cjs');
 const { useClaude, claudeHeaders, claudeRequest, claudeResponse } = require('./src/native/claude.cjs');
 const { protocolError, providerError, responseJson, jsonEvents, completeToolCalls } = require('./src/native/ai-response.cjs');
 const { readLink } = require('./src/native/public-reference.cjs');
+const { createObservatoryBrowser } = require('./src/native/agent-observatory-browser.cjs');
 const { generateImage } = require('./src/native/image-generation.cjs');
 const { registerGigma } = require('./src/native/gigma-host.cjs');
 
@@ -703,6 +704,15 @@ async function readRpgPng(name, width, height) {
 }
 
 function registerSettingsIpc() {
+  ipcMain.handle('sf:agent-portraits', async event => {
+    if (!win || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame) return {};
+    const result = {};
+    for (const role of ['collector','reviewer','verifier']) {
+      const png = await readRpgPng('agent-'+role+'.png',64,32);
+      if (png) result[role]='data:image/png;base64,'+png.toString('base64');
+    }
+    return result;
+  });
   ipcMain.handle('sf:rpg:localTileset', async (event) => {
     if (!win || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame) return null;
     const characters = await readRpgPng('woods-characters.png',192,384);
@@ -1036,11 +1046,22 @@ function buildHeaders(apiKey, extraHeaders) {
 }
 
 function registerAiIpc() {
+  const browser = createObservatoryBrowser(require('electron'), () => win, undefined, data => {
+    if (win && !win.isDestroyed()) win.webContents.send('sf:observatory:event',data);
+  });
+  const referenceBrowser = createObservatoryBrowser(require('electron'), () => win);
   async function projectTool(event, run) {
     if (!win || event.senderFrame !== win.webContents.mainFrame) return { ok: false, error: 'Invalid window.' };
     try { return await run(); } catch (err) { return { ok: false, error: err.english ? uiText(err.message, err.english) : String(err.message || err) }; }
   }
   ipcMain.handle('sf:ai:read-link', (event, url) => projectTool(event, () => readLink(url)));
+  for (const method of ['open','capture','photo','scroll','show','close']) {
+    ipcMain.handle('sf:observatory:'+method, (event,arg) => projectTool(event, () => browser[method](arg)));
+  }
+  ipcMain.handle('sf:observatory:showSource', (event,url) => projectTool(event, async () => {
+    await referenceBrowser.open(url);
+    return referenceBrowser.show();
+  }));
   ipcMain.handle('sf:ai:generate-image', (event, args) => projectTool(event, async () => {
     const controller = new AbortController();
     const id = args?.requestId;

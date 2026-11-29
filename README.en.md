@@ -8,6 +8,8 @@
 
 ## Your first scene
 
+Open **Agents** to research visual references for a 3D game. Follow a collector's browser, inspect the exact image reviewed by a second agent and pin a detail to a prototype location. The queue and findings travel with the project. [Agents guide (Russian)](docs/agent-observatory.ru.md)
+
 1. Run the installer and choose whether to add a desktop shortcut. Open **StoryForge** from the Start menu or the shortcut.
 2. Choose **+ → Open screenplay**. Write where the scene takes place and what the characters say. To open an existing project, press **Ctrl+O**.
 3. Choose **+ → Create line** to add your first line of dialogue. Connect it to the player’s choices in the flow editor, then start a playthrough from the selected node. **Ctrl+S** saves the whole project.

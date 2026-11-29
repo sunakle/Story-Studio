@@ -1,5 +1,6 @@
 import { t as uiText, getLanguage } from './i18n.js';
 import { validateGame } from './rpg-model.js';
+import { bureauData } from './agent-observatory-data.js';
 // ============================================================================
 // model.js — ядро модели данных StoryForge.
 //
@@ -345,6 +346,7 @@ export function createEmptyProject(overrides) {
     meta: { title: uiText('Новый проект', 'New project'), author: '', description: '', createdAt: now, updatedAt: now },
     screenplay: '',
     rpgGame: null,
+    referenceBureau: null,
     gigmaWorkspaces: [],
     startNodeId: '',
     characters: [],
@@ -385,6 +387,7 @@ export function migrateProject(raw) {
     },
     screenplay: asString(raw.screenplay),
     rpgGame: raw.rpgGame == null ? null : copyDesignJSON(validateGame(raw.rpgGame)),
+    referenceBureau: bureauData(raw.referenceBureau, true),
     gigmaWorkspaces: [],
     startNodeId: asString(raw.startNodeId),
     characters: [],
@@ -1729,6 +1732,11 @@ function applyOneOp(project, op, ctx) {
       break;
     }
 
+    case 'setReferenceBureau': {
+      project.referenceBureau = bureauData(op.data, false, project.referenceBureau);
+      mark('referenceBureau');
+      break;
+    }
     case 'setRpgGame': {
       const game = op.game === null ? null : copyDesignJSON(validateGame(op.game), project.rpgGame);
       if (game !== project.rpgGame) {
@@ -1834,7 +1842,7 @@ export function applyOps(project, ops) {
   // Text edits only touch the addressed records. Store history keeps the old
   // root fields, so every mutating branch operates on its own draft.
   let work;
-  if (list.every(op => op.op === 'setScreenplay' || op.op === 'setRpgGame' || gigmaOps.has(op.op))) {
+  if (list.every(op => op.op === 'setScreenplay' || op.op === 'setRpgGame' || op.op === 'setReferenceBureau' || gigmaOps.has(op.op))) {
     work = { ...project };
   } else if (list.every(op => op.op === 'updateNode' || op.op === 'setNodeTexts')) {
     const ids = new Set(list.flatMap(op => op.op === 'updateNode' ? [op.id] : asArray(op.items).map(item => item?.id)));
@@ -1842,12 +1850,13 @@ export function applyOps(project, ops) {
   } else {
     // Media operations add/remove complete entries. Their data URLs and
     // metadata are immutable; only the dictionary itself needs a fresh copy.
-    const {media, voice, characters, nodes, gigmaWorkspaces, rpgGame, ...content} = project;
+    const {media, voice, characters, nodes, gigmaWorkspaces, rpgGame, referenceBureau, ...content} = project;
     work = deepClone(content);
     work.nodes = cloneRecordsForEdit(nodes);
     work.characters = cloneRecordsForEdit(characters);
     work.voice = voice;
     work.rpgGame = rpgGame ?? null;
+    work.referenceBureau = referenceBureau ?? null;
     if (gigmaWorkspaces) work.gigmaWorkspaces = gigmaWorkspaces;
     if (media) work.media = { ...media };
   }
@@ -1948,7 +1957,7 @@ export class Store {
     this.revision++;
     this.dirty = true;
     this._validateSelection();
-    const scope = list.every(op => gigmaOps.has(op.op)) ? 'gigma' :
+    const scope = list.every(op => op.op === 'setReferenceBureau') ? 'observatory' : list.every(op => gigmaOps.has(op.op)) ? 'gigma' :
       list.every(op => op.op === 'setRpgGame') ? 'rpg' :
       list.every(op => op.op === 'setScreenplay') ? 'screenplay' : 'project';
     this._notify({ type: 'change', label, scope });
@@ -2116,6 +2125,7 @@ export class Store {
     const copy = deepClone(project);
     copy.gigmaWorkspaces ??= [];
     copy.rpgGame ??= null;
+    copy.referenceBureau ??= null;
     return copy;
   }
 

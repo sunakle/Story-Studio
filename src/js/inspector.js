@@ -606,6 +606,7 @@ export function createInspector({ root, store, ui }) {
     return [
       entityHeader('location', l),
       `<div class="insp-usage">${esc(usageStats('location', l.id))}</div>`,
+      `<button type="button" class="btn btn-sm" data-act="location-references">${uiText("Референсы локации", "Location references")}</button>`,
       `<section class="insp-section">
         ${field(uiText("Название", "Name"), `<input class="input" data-focus="name" data-bind="name" value="${esc(l.name)}" />`)}
         ${field(uiText("Описание", "Description"), `<textarea class="textarea" rows="3" data-focus="description" data-bind="description">${esc(l.description || '')}</textarea>`)}
@@ -1120,6 +1121,7 @@ export function createInspector({ root, store, ui }) {
 
   function wireEntityActions(kind, entity) {
     root.querySelector('[data-act="entity-del"]')?.addEventListener('click', () => deleteEntity(kind, entity));
+    root.querySelector('[data-act="location-references"]')?.addEventListener('click', () => ui.workbench.openAgentsForLocation('story:' + entity.id));
 
     root.querySelectorAll('[data-bind]').forEach((input) => {
       const prop = input.getAttribute('data-bind');

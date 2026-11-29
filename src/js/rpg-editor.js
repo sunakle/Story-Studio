@@ -189,6 +189,7 @@ export function createRpgEditor(store, ui) {
       '</div>'+(m ? button('map-settings',icon('settings',15),'','rpg-icon'):'')+
       '<span class="rpg-spacer"></span>'+(!store.project.rpgGame ? button('example',t('Пример с дверью','Door example')):'')+
       button('game-settings',t('Параметры игры','Game settings'))+
+      (m ? button('references',t('Референсы','References')):'')+
       button('ai',t('Игровой ассистент','Game assistant'),'wand')+
       (m ? button('play',t('Играть','Play'),'play','rpg-primary'):'')+'</header>';
     const statusBar = '<div role="status" class="rpg-status" '+(!status?'hidden':'')+'>'+esc(status)+'</div>';
@@ -542,6 +543,7 @@ export function createRpgEditor(store, ui) {
         ui.setRightTab('ai');
         document.getElementById('rpgAiInput')?.focus({preventScroll:true});
         return;
+      case 'references': if(currentMap) ui.workbench.openAgentsForLocation(currentMap.id);return;
       case 'play': openRpgPlayer(original,{mapId});return;
       case 'game-settings': {
         const openedIn = store.generation;

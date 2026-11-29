@@ -29,6 +29,21 @@ ipcRenderer.on('sf:menu', (_e, data) => {
 
 if (process.isMainFrame) contextBridge.exposeInMainWorld('sf', {
   platform: process.platform,
+  agentPortraits: () => invoke('sf:agent-portraits'),
+  observatory: {
+    open: url => invoke('sf:observatory:open', url),
+    capture: () => invoke('sf:observatory:capture'),
+    photo: url => invoke('sf:observatory:photo', url),
+    show: () => invoke('sf:observatory:show'),
+    showSource: url => invoke('sf:observatory:showSource',url),
+    scroll: deltaY => invoke('sf:observatory:scroll',deltaY),
+    onEvent: callback => {
+      const listener = (_event,data) => callback(data);
+      ipcRenderer.on('sf:observatory:event',listener);
+      return () => ipcRenderer.removeListener('sf:observatory:event',listener);
+    },
+    close: () => invoke('sf:observatory:close'),
+  },
   versions: {
     electron: process.versions.electron,
     node: process.versions.node,

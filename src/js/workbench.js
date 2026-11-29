@@ -6,6 +6,7 @@ import { createScenarioTable } from './scenario-table.js';
 import { renderDocument } from './scene-document.js';
 import { createScreenplayEditor } from './screenplay.js';
 import { createRpgEditor } from './rpg-editor.js';
+import { createObservatoryView } from './agent-observatory-view.js';
 import { createGigmaHost } from './gigma-workspace.js';
 import { makeProjectReference, parseProjectReference } from './project-references.js';
 import { exportSVG } from '../gigma/artwork-model.js';
@@ -29,6 +30,8 @@ export function createWorkbench(store, ui) {
   const tabIcons = {graph:'layout', overview:'graph', table:'table', screenplay:'edit', assistant:'wand', gigma:'layers', empty:'file', node:'file', chapter:'folder', character:'user', location:'pin', variable:'hash'};
   const renderScreenplay = createScreenplayEditor(store, ui);
   const rpg = createRpgEditor(store, ui);
+  const observatory = createObservatoryView(store, ui);
+  tabIcons.observatory = 'search';
   tabIcons.rpg = 'play';
   const stage = document.createElement('div');
   stage.className = 'design-stage';
@@ -164,6 +167,7 @@ export function createWorkbench(store, ui) {
     if (jump) jump.close();
     clearAssistantPreview();
     gigma.reset();
+    observatory.reset();
     lastReferences = [];
     assistantOrigin = null;
     assistantPane = 'chat';
@@ -192,6 +196,7 @@ export function createWorkbench(store, ui) {
     if (t.kind === 'table') return uiText("Таблица", "Table");
     if (t.kind === 'screenplay') return uiText("Сценарий", "Screenplay");
     if (t.kind === 'rpg') return uiText('Игровой движок', 'Game engine');
+    if (t.kind === 'observatory') return uiText('Агенты', 'Agents');
     if (t.kind === 'assistant') return uiText("ИИ-мастерская", "AI studio");
     if (t.kind === 'gigma') {
       const designs = projectDesigns(store.project);
@@ -223,7 +228,7 @@ export function createWorkbench(store, ui) {
     if (next < 0 || next >= trail.length) return false;
     cursor = next;
     let destination = trail[cursor];
-    if (['gigma','assistant','rpg'].includes(destination.kind)) {
+    if (['gigma','assistant','rpg','observatory'].includes(destination.kind)) {
       const existing = tabs.find(tab => tab.kind === destination.kind && tab.id === destination.id);
       if (existing) destination = trail[cursor] = existing;
     }
@@ -258,6 +263,7 @@ export function createWorkbench(store, ui) {
   function render() {
     page.dataset.view = active.kind;
     if (active.kind !== 'rpg') rpg.hide();
+    if (active.kind !== 'observatory') observatory.hide();
     drawTabs();
     const graph = active.kind === 'graph';
     const canvas = graph || active.kind === 'overview';
@@ -276,6 +282,7 @@ export function createWorkbench(store, ui) {
       return;
     }
     if (active.kind === 'rpg') rpg.show(page);
+    else if (active.kind === 'observatory') observatory.show(page);
     else if (active.kind === 'table')
       createScenarioTable({
         store,
@@ -297,6 +304,7 @@ export function createWorkbench(store, ui) {
         <button type="button" data-start="table">${icon('table', 17)}<span>${uiText("Открыть таблицу", "Open table")}</span></button>
         <button type="button" data-start="screenplay">${icon('edit', 17)}<span>${uiText("Открыть сценарий", "Open screenplay")}</span></button>
         <button type="button" data-start="rpg">${icon('play', 17)}<span>${uiText('Игровой движок', 'Game engine')}</span></button>
+        <button type="button" data-start="observatory">${icon('search', 17)}<span>${uiText('Агенты', 'Agents')}</span></button>
         <button type="button" data-start="gigma">${icon('layers', 17)}<span>${uiText("Открыть Gigma Studio", "Open Gigma Studio")}</span></button>
         <button type="button" data-start="assistant">${icon('wand', 17)}<span>${uiText("Открыть ИИ-мастерскую", "Open AI studio")}</span></button>
         ${store.project.gigmaWorkspaces.length > 1 ? `<details class="wb-designs"><summary>${icon('folder', 16)}${uiText("Макеты проекта", "Project designs")}<span>${store.project.gigmaWorkspaces.length}</span></summary><div>${store.project.gigmaWorkspaces.map(item => `<button type="button" data-design-id="${esc(item.id)}" title="${esc(item.name)}">${icon('layers', 15)}<span>${esc(item.name)}</span></button>`).join('')}</div></details>` : ''}
@@ -313,6 +321,9 @@ export function createWorkbench(store, ui) {
             break;
           case 'rpg':
             openRpg();
+            break;
+          case 'observatory':
+            openWorkspaceTab('observatory');
             break;
           case 'find':
             quickJump();
@@ -368,7 +379,7 @@ export function createWorkbench(store, ui) {
     }
     // Mark the destination first so closing the previous canvas cannot navigate back recursively.
     active = t;
-    designPanels(['gigma','assistant','rpg'].includes(t.kind));
+    designPanels(['gigma','assistant','rpg','observatory'].includes(t.kind));
     if (t.kind !== 'overview') ui.visualizer?.close();
     if (recordVisit) visit(t);
     const select = t.kind === 'gigma' ? null : (t.id ? { kind: t.kind, id: t.id } : t.selection);
@@ -885,6 +896,11 @@ export function createWorkbench(store, ui) {
       return;
     }
     if (evt.scope === 'rpg' && active.kind !== 'rpg') return;
+    if (active.kind === 'observatory') {
+      observatory.refresh();
+      drawTabs();
+      return;
+    }
     issues = null;
     if (active.kind === 'rpg') {
       rpg.refresh();
@@ -965,6 +981,10 @@ export function createWorkbench(store, ui) {
     openScreenplay,
     openDesign,
     openRpg,
+    openAgentsForLocation(mapId) {
+      openWorkspaceTab('observatory');
+      observatory.forLocation(mapId);
+    },
     openPlayer,
     quickJump,
     persist,

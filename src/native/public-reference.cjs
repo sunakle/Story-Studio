@@ -29,7 +29,7 @@ function publicUrl(input) {
   return url;
 }
 
-async function fetchPublic(input, { limit, accept, signal }, redirects = 0) {
+async function fetchPublic(input, { limit, accept, signal, singleHop = false }, redirects = 0) {
   const url = publicUrl(input);
   const host = url.hostname.replace(/^\[|\]$/g, '');
   const records = isIP(host) ? [{ address: host, family: isIP(host) }] : await dns.lookup(host, { all: true, verbatim: true });
@@ -38,7 +38,8 @@ async function fetchPublic(input, { limit, accept, signal }, redirects = 0) {
   const res = await new Promise((resolve, reject) => {
     // Bind the connection to a validated DNS result, retaining the original TLS hostname.
     const req = https.get(url, {
-      agent: false, signal, headers: { Accept: accept, 'Accept-Encoding': 'identity' },
+      agent: false, signal, headers: { Accept: accept, 'Accept-Encoding': 'identity',
+        'User-Agent':'StoryForge/1.0 (https://github.com/sunakle/Story-Studio)' },
       lookup: (_host, options, cb) => options.all ? cb(null, records) : cb(null, records[0].address, records[0].family),
     }, resolve);
     req.once('error', reject);
@@ -46,12 +47,14 @@ async function fetchPublic(input, { limit, accept, signal }, redirects = 0) {
   if (res.statusCode >= 300 && res.statusCode < 400) {
     res.destroy();
     if (redirects >= 4 || !res.headers.location) throw toolError('Слишком много перенаправлений или неверная ссылка.', 'Too many redirects or an invalid redirect.');
-    return fetchPublic(new URL(res.headers.location, url), { limit, accept, signal }, redirects + 1);
+    const next = publicUrl(new URL(res.headers.location, url));
+    if (singleHop) return { redirect: next.href };
+    return fetchPublic(next, { limit, accept, signal }, redirects + 1);
   }
   if (res.statusCode !== 200 || Number(res.headers['content-length']) > limit) {
     res.destroy();
     if (res.statusCode === 200) throw toolError('Файл слишком велик.', 'The file is too large.');
-    throw Error('HTTP ' + res.statusCode);
+    throw Object.assign(Error('HTTP ' + res.statusCode), {statusCode:res.statusCode});
   }
   const chunks = [];
   let size = 0;
