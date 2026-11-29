@@ -24,6 +24,8 @@ const title='Проверка бюро референсов';
 const task='Как устроена дверь грузового лифта?';
 const accepted='Дверь видна, точный размер по одному ракурсу определить нельзя.';
 const notes='Эту деталь использовать для двери в серверной.';
+const officeAssets=process.env.STORYFORGE_QA_AGENT_TILESETS;
+const officeTest=!publicSearch && !publicUrl;
 const calls=[],errors=[];
 const imageOf=body=>body.messages.at(-1).content.find(x=>x.type==='image_url')?.image_url.url;
 const endpoint=http.createServer(async(req,res)=>{
@@ -36,7 +38,7 @@ const endpoint=http.createServer(async(req,res)=>{
   }
   const review=body.messages[0].content.includes('Independently inspect');
   const content=review ? JSON.stringify({decision:'accepted',reason:accepted}) : 'Контрольный ответ сборщика по переданному кадру.';
-  await sleep(240);
+  await sleep(officeTest && review ? 2000 : 240);
   res.writeHead(200,{'content-type':'application/json'});
   res.end(JSON.stringify({choices:[{message:{role:'assistant',content},finish_reason:'stop'}],usage:{total_tokens:42}}));
 });
@@ -48,6 +50,7 @@ async function open() {
   app=await electron.launch({executablePath:process.env.STORYFORGE_EXE || require('electron'),cwd:root,env,
     args:[...(process.env.STORYFORGE_EXE?[]:['.']),'--user-data-dir='+profile]});
   page=await app.firstWindow();page.setDefaultTimeout(18000);
+  if(officeTest) await page.emulateMedia({reducedMotion:'no-preference'});
   page.on('pageerror',e=>errors.push(e.message));
   await page.waitForFunction(t=>document.querySelector('#projectTitle')?.value===t,title);
   if(!publicUrl && !publicSearch){
@@ -75,6 +78,121 @@ async function open() {
   await q('[data-start="observatory"]').click();
   await q('.observatory').waitFor();
 }
+async function installOfficeAssets(){
+  if(!officeAssets)return;
+  const dest=path.join(profile,'tilesets');
+  await fs.mkdir(dest,{recursive:true});
+  // The test profile receives only local office PNGs, never settings or user projects.
+  for(const file of await fs.readdir(officeAssets,{withFileTypes:true})){
+    if(file.isFile() && /^agent-office-[a-z-]+\.png$/.test(file.name)){
+      await fs.copyFile(path.join(officeAssets,file.name),path.join(dest,file.name));
+    }
+  }
+}
+const level=id=>q('[data-office-scene][data-level="'+id+'"]');
+const actor=(role,level)=>q('[data-office-agent="'+role+'"]'+(level?'[data-level="'+level+'"]':''));
+async function captureOffice(label=''){
+  const requested=process.env.STORYFORGE_QA_OFFICE_SCREENSHOT;
+  if(!requested)return;
+  const image=path.parse(requested);
+  await page.screenshot({path:label?path.join(image.dir,image.name+'-'+label+'.png'):requested});
+}
+async function inspectDistrict(){
+  await level('district').waitFor();
+  const scene=await level('district').boundingBox();
+  assert.ok(scene.height>180 && scene.width>260,'the district is a map workspace');
+  await captureOffice();
+  for(const id of ['queue','browser','analysis','review','archive']){
+    const entrance=id==='queue'?'[data-office-house="queue"]':'[data-office-enter="'+id+'"]';
+    await q(entrance).click();
+    await level(id).waitFor();
+    if(['browser','archive'].includes(id))await captureOffice(id);
+    await q('[data-office-act="outside"]').click();
+    await level('district').waitFor();
+  }
+  await actor('collector').click();
+  await q('[data-ob-agent="collector"][aria-pressed="true"]').waitFor();
+  await q('[data-office-scene]').waitFor();
+  const follow=q('[data-office-act=follow]');
+  if(await follow.getAttribute('aria-pressed')!=='true')await follow.click();
+  console.log('PASS: five district entrances open distinct interiors, return to street and character selection keeps the map.');
+}
+
+// Sample the rendered pixels' positions across frames in a real renderer. Moving a selection
+// outline or updating only the job label must not count as a walking character.
+async function observeOffice(){
+  await q('[data-office-agent="collector"]').waitFor();
+  await page.evaluate(()=>{
+    const roles=['collector','reviewer'];
+    const record=()=>({distance:0,frames:[],positions:[],levels:[],tiles:[]});
+    const records={collector:record(),reviewer:record()};
+    const last=new Map();
+    window.officeQA=records;
+    function sample(){
+      if(window.officeQA!==records)return;
+      for(const role of roles){
+        const button=document.querySelector('[data-office-agent="'+role+'"]');
+        const sprite=button?.querySelector('[data-office-sprite]');
+        const data=records[role];
+        if(button && button.dataset.level && !data.levels.includes(button.dataset.level))data.levels.push(button.dataset.level);
+        const tile=button&&[button.dataset.level,button.dataset.tileX,button.dataset.tileY].join(':');
+        if(tile && !data.tiles.includes(tile))data.tiles.push(tile);
+        if(!sprite || button.dataset.moving!=='true' || !sprite.getClientRects().length){
+          last.delete(role);continue;
+        }
+        const rect=sprite.getBoundingClientRect(), previous=last.get(role);
+        const style=getComputedStyle(sprite);
+        if(previous)data.distance+=Math.hypot(rect.x-previous.x,rect.y-previous.y);
+        if(!data.frames.includes(sprite.dataset.frame))data.frames.push(sprite.dataset.frame);
+        if(!data.positions.includes(style.backgroundPosition))data.positions.push(style.backgroundPosition);
+        last.set(role,{x:rect.x,y:rect.y});
+      }
+      requestAnimationFrame(sample);
+    }
+    requestAnimationFrame(sample);
+  });
+}
+async function officePosition(role){
+  return q('[data-office-agent="'+role+'"] [data-office-sprite]').evaluate(sprite=>{
+    const {x,y}=sprite.getBoundingClientRect();return [x,y];
+  });
+}
+async function checkPausedOffice(){
+  await q('[data-office-scene][data-paused="true"]').waitFor();
+  const taken=await officePosition('collector');
+  await sleep(200);
+  assert.deepEqual(await officePosition('collector'),taken,'paused office sprite drifted');
+  assert.equal(await q('[data-office-agent][data-moving="true"]').count(),0);
+}
+async function checkReviewedOffice(){
+  await page.waitForFunction(()=>window.officeQA.reviewer.levels.includes('archive'),null,{timeout:50000});
+  const observations=await page.evaluate(()=>window.officeQA);
+  for(const id of ['collector','reviewer'])assert.ok(observations[id].tiles.length>2,id+' crossed multiple tiles');
+  assert.ok(observations.collector.levels.includes('browser'),'collector entered the browser building');
+  assert.ok(observations.reviewer.levels.includes('review'),'reviewer entered the review building');
+  assert.ok(observations.collector.distance>4,'collector sprite physically walked across the map');
+  if(officeAssets){
+    const walking=observations.collector;
+    assert.ok(walking.frames.length>=2 && walking.positions.length>=2,'real walking sprite frames were displayed');
+  }
+  // Manually visit the completed delivery if the camera is on another building.
+  if(!await level('archive').isVisible()){
+    if(!await level('district').isVisible()) await q('[data-office-act=outside]').click();
+    await q('[data-office-enter=archive]').click();
+  }
+  await actor('reviewer','archive').click();
+  assert.equal(await q('[data-ob-agent="reviewer"]').getAttribute('aria-pressed'),'true');
+  await level('archive').waitFor();
+  await captureOffice('delivered');
+  await q('[data-tab-kind=table]').click();
+  assert.equal(await q('[data-office-scene]:visible').count(),0);
+  await q('[data-tab-kind=observatory]').click();
+  await q('[data-office-scene]').waitFor();
+  await act('monitor').click();
+  await q('[data-ob-review]').waitFor();
+  console.log('PASS: real rendered collector and reviewer motion, clickable characters, pause and tab switching.'+
+    (officeAssets?' Verified distinct walk frames on installed role atlases.':''));
+}
 async function close(){
   if(!app)return;
   const instance=app;app=null;
@@ -99,11 +217,28 @@ async function persist(check){
 }
 try{
   await new Promise(r=>endpoint.listen(0,'127.0.0.1',r));
+  if(officeTest)await installOfficeAssets();
   await fs.writeFile(story,JSON.stringify(createEmptyProject({meta:{title},rpgGame:createRpgExample()})));
   await fs.writeFile(path.join(profile,'settings.json'),JSON.stringify({language:'ru',lastPath:story,resumeLastProject:true,autosave:true,
     ai:{preset:'custom',model:'fixture-vision',baseUrl:'http://127.0.0.1:'+endpoint.address().port+'/v1',maxTokens:512}}));
   await open();
+  if(officeTest){await inspectDistrict();await observeOffice();}
   await queue(publicSearch?'Найди фото грузового лифта':task,publicSearch?'':address);await act('start').click();
+  if(officeTest){
+    await act('map').click();
+    await page.waitForFunction(()=>window.officeQA.collector.levels.includes('browser'),null,{timeout:50000});
+    await level('browser').waitFor();
+    await actor('collector','browser').waitFor();
+    if(process.env.STORYFORGE_QA_OFFICE_SCREENSHOT){
+      await page.waitForFunction(()=>{
+        const agent=document.querySelector('[data-office-agent="collector"]');
+        return agent?.dataset.level==='browser' && agent.dataset.moving==='false';
+      });
+      await captureOffice('browser-active');
+    }
+    await act('pause').click();await checkPausedOffice();await act('pause').click();
+    await act('choose-material').click();
+  }else await act('monitor').click();
   if(publicSearch){
     const results=q('[data-ob-link]');
     await results.first().waitFor({timeout:65000});
@@ -112,22 +247,35 @@ try{
   }
   await q('[data-ob-photo]').first().waitFor({timeout:65000});
   await q('[data-ob-screenshot]').waitFor();assert.match(await q('[data-ob-frame-time]').innerText(),/\d+:\d+/);
-  await act('pause').click();await act('pause').click();
   const photoHint=process.env.STORYFORGE_PHOTO_HINT;
   const candidate=photoHint?q('[data-ob-photo]').filter({hasText:photoHint}).first():q('[data-ob-photo]').first();
   await candidate.click();
+  if(officeTest){
+    await act('map').click();
+    await checkReviewedOffice();
+  }
   await q('[data-ob-review]').waitFor({timeout:60000});
   const captured=await q('[data-ob-image]').getAttribute('src');
   assert.match(captured,/^data:image\/(png|jpeg|webp);base64,/);
   assert.equal(calls.length,2);
   for(const body of calls)assert.equal(imageOf(body),captured);
   assert.match(await q('[data-ob-review]').innerText(),/точный размер/);
-  await q('[data-ob-agent=reviewer]').click();
+  await q('[data-ob-agent=reviewer]').click();await act('monitor').click();
   await q('[data-ob-stat=approved]').click();
   await q('[data-ob-drill] [data-ob-job]').click();
   await act('journal').click();
   await q('[data-ob-log] [data-ob-job]').first().click();
-  await act('mark').click();await q('[data-ob-image]').click();
+  // Verify that the next click lands on the marker photo even with no intervening paint.
+  const markerReady=page.evaluate(()=>new Promise(resolve=>{
+    document.addEventListener('click',()=>{
+      const image=document.querySelector('.ob-photo-wrap[data-marking="true"] [data-ob-image]');
+      resolve(Boolean(image?.getClientRects().length && document.querySelectorAll('[data-ob-image]').length===1));
+    },{once:true});
+  }));
+  await act('mark').click();
+  assert.ok(await markerReady,'marker click exposed an old or ambiguous photo target');
+  await q('.ob-photo-wrap[data-marking="true"] [data-ob-image]').click();
+  await q('.ob-photo-wrap .ob-pin').waitFor();
   await q('[data-ob-map]').selectOption('garden');await q('[data-ob-note]').fill(notes);
   await act('save-note').click();await act('board').click();
   await q('[data-ob-map-filter]').selectOption('garden');
@@ -142,16 +290,31 @@ try{
   console.log('PASS: browser capture, manual photo, pause/resume, identical image in two actual HTTP requests, verdict, drill-down, chat link, map annotation, portable project.');
   if(!publicUrl && !publicSearch){
     await queue('Недоступный источник',fixturePage+'-missing',false);await act('start').click();
+    await act('monitor').click();
     await q('.ob-warning').first().waitFor();await persist(d=>d.jobs.at(-1)?.status==='failed');
     assert.equal(calls.length,2);
     await act('settings').click();
     const dialog=q('dialog[open]').last();await dialog.locator('[name=collector]').fill('fixture-text');await dialog.locator('button[type=submit]').click();
     await queue('Модель только для текста',address,false);await act('start').click();
+    await act('monitor').click();
     await q('.ob-warning').filter({hasText:/зрением/i}).waitFor();await persist(d=>d.jobs.at(-1)?.status==='failed');
     assert.equal(calls.length,3);
+    await page.emulateMedia({reducedMotion:'reduce'});
     await queue('Прерванная работа',address);await act('start').click();
-    await q('[data-ob-photo]').first().waitFor();await act('stop').click();
+    await act('map').click();
+    await act('choose-material').waitFor();
+    if(!await level('browser').isVisible()){
+      if(!await level('district').isVisible()) await q('[data-office-act=outside]').click();
+      await q('[data-office-enter=browser]').click();
+    }
+    const reduced=await officePosition('collector');await sleep(200);
+    assert.deepEqual(await officePosition('collector'),reduced,'reduced-motion mode was still moving the character');
+    assert.equal(await q('[data-office-agent][data-moving="true"]').count(),0);
+    await page.emulateMedia({reducedMotion:'no-preference'});await act('stop').click();
     await persist(d=>d.jobs.at(-1)?.status==='stopped');
+    await page.waitForFunction(()=>!document.querySelector('[data-office-agent][data-moving="true"]'));
+    const standing=await officePosition('collector');await sleep(200);
+    assert.deepEqual(await officePosition('collector'),standing,'stopped office sprite drifted');
     assert.equal(calls.length,3);
     console.log('PASS: unavailable page, text-only provider response and stop while selecting a photo; no extra calls.');
   }

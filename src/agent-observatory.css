@@ -41,6 +41,11 @@
 .observatory .ob-list-item { display:block; overflow-wrap:anywhere; }
 .ob-list-item b { white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
 .ob-work { min-width:0;min-height:0;display:flex;flex-direction:column; }
+.ob-map-work { flex:1; display:flex; flex-direction:column; min-width:0; min-height:0; }
+[data-ob-office] { flex:1; min-height:0; min-width:0; }
+[data-ob-map-action] { flex:none; padding:7px 12px; border-top:1px solid var(--obs-border); }
+.ob-tabs { overflow-x:auto; }
+.ob-tabs button { white-space:nowrap; }
 .ob-tabs { display:flex; flex:none; align-items:center; gap:14px; padding:0 12px; border-bottom:1px solid var(--obs-border); }
 .ob-tabs button { border:0; background:transparent; padding:9px 0; border-bottom:2px solid transparent; border-radius:0; }
 .ob-tabs button[aria-pressed=true] { border-bottom-color:var(--obs-accent); }
@@ -97,6 +102,7 @@
 @container(max-width:540px) {
   .ob-columns { display:flex; flex-direction:column; overflow:auto; }
   .ob-team,.ob-inspector,.ob-work { overflow:visible; flex:none; }
+  .ob-map-work { min-height:55vh; }
   .ob-team nav { display:flex; flex-wrap:wrap; }
   .ob-team form { grid-template-columns:1fr 1fr; }
   .ob-team [data-ob-jobs] { max-height:100px; overflow:auto; }

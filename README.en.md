@@ -8,7 +8,7 @@
 
 ## Your first scene
 
-Open **Agents** to research visual references for a 3D game. Follow a collector's browser, inspect the exact image reviewed by a second agent and pin a detail to a prototype location. The queue and findings travel with the project. [Agents guide (Russian)](docs/agent-observatory.ru.md)
+Open **Agents** to research visual references for a 3D game. On the district map, follow your collector into the library and watch them carry a photograph to the review office. Click a building to enter it. Switch to the browser to inspect the original photograph and pin a detail to a project location. [Agents guide (Russian)](docs/agent-observatory.ru.md)
 
 1. Run the installer and choose whether to add a desktop shortcut. Open **StoryForge** from the Start menu or the shortcut.
 2. Choose **+ → Open screenplay**. Write where the scene takes place and what the characters say. To open an existing project, press **Ctrl+O**.

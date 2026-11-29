@@ -704,6 +704,45 @@ async function readRpgPng(name, width, height) {
 }
 
 function registerSettingsIpc() {
+  ipcMain.handle('sf:agent-office-art', async event => {
+    if (!win || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame) return {};
+    // Only these fixed local PNGs belong to the office. A partial skin falls back per item.
+    async function localSprite(name, width, height) {
+      const png = await readRpgPng('agent-office-' + name + '.png', width, height);
+      return png ? 'data:image/png;base64,' + png.toString('base64') : '';
+    }
+    const characters = {};
+    for (const role of ['collector', 'reviewer', 'verifier']) {
+      const walk = await localSprite(role + '-walk', 384, 32);
+      const idle = await localSprite(role + '-idle', 384, 32);
+      if (walk && idle) characters[role] = {walk, idle};
+    }
+    const stations = {};
+    const sizes = {queue:[48,26], browser:[32,24], analysis:[28,25], review:[28,23], archive:[32,34]};
+    for (const [station, [width, height]] of Object.entries(sizes)) {
+      const sprite = await localSprite(station, width, height);
+      if (sprite) stations[station] = sprite;
+    }
+    const atlases = {};
+    for (const [name,[width,height]] of Object.entries({
+      room:[272,368],interior:[256,1424],furniture:[480,496],pumpkins:[272,32],soil:[1824,768],wood:[544,416],
+    })) {
+      const sprite = await localSprite('atlas-' + name, width, height);
+      if (sprite) atlases[name] = sprite;
+    }
+    const rooms = {};
+    for (const id of Object.keys(sizes)) {
+      const prefix = 'room-' + id + '-';
+      const floor = await localSprite(prefix+'floor',16,16);
+      const wall = await localSprite(prefix+'wall',16,16);
+      let furniture = stations[id] || '';
+      if (id === 'browser' || id === 'archive') {
+        furniture = await localSprite(prefix+'furniture',32,id === 'archive' ? 48 : 32) || furniture;
+      }
+      if (floor || wall || furniture) rooms[id] = {floor, wall, furniture};
+    }
+    return {characters, stations, atlases, rooms, floor:await localSprite('floor', 16, 16)};
+  });
   ipcMain.handle('sf:agent-portraits', async event => {
     if (!win || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame) return {};
     const result = {};

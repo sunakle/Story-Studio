@@ -30,6 +30,7 @@ ipcRenderer.on('sf:menu', (_e, data) => {
 if (process.isMainFrame) contextBridge.exposeInMainWorld('sf', {
   platform: process.platform,
   agentPortraits: () => invoke('sf:agent-portraits'),
+  agentOfficeArt: () => invoke('sf:agent-office-art'),
   observatory: {
     open: url => invoke('sf:observatory:open', url),
     capture: () => invoke('sf:observatory:capture'),

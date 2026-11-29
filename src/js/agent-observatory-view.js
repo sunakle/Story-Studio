@@ -2,6 +2,7 @@ import { getLanguage, t } from './i18n.js';
 import { createObservatory } from './agent-observatory.js';
 import { bureauLocations } from './agent-observatory-data.js';
 import { portraitStyle, loadPortraits } from './agent-observatory-portraits.js';
+import { createAgentOffice } from './agent-office.js';
 
 const stages = {
   queued:['В очереди','Queued'],search:['Ищет источники','Finding sources'],searchSelect:['Выбор источника','Select a source'],
@@ -43,18 +44,20 @@ export function createObservatoryView(store,ui){
   const esc=ui.escapeHTML;
   const root=document.createElement('section');
   root.className='observatory';
-  let core,host,language,generation,raf=0,role='collector',jobId='',tab='monitor',metric='',mapFilter='',notePoint=null,marked=false;
+  let core,host,language,generation,raf=0,role='collector',jobId='',tab='map',metric='',mapFilter='',notePoint=null,marked=false;
   let reading=null,pendingFrame=0,frameTimer=0,unsubscribe,epoch=0,follow=true;
+  let office,officeArt;
   const recentFrames=new Map();
   const button=(text,attrs='',cls='')=>'<button type="button" class="'+cls+'" '+attrs+'>'+esc(text)+'</button>';
   const action=(id,text,attrs='',cls='')=>button(text,'data-ob-act="'+id+'" '+attrs,cls);
   const field=(sel)=>root.querySelector(sel);
   const set=(sel,html)=>{const el=field(sel);if(el && el._markup!==html){el.innerHTML=html;el._markup=html;}};
   const draft={task:'',url:'',manual:false,chat:'',note:''};
-  const mainTabs=()=>({monitor:t('Браузер','Browser'),board:t('Референсы','References'),journal:t('Общий чат','Team chat')});
+  const mainTabs=()=>({map:t('Карта агентов','Agent map'),monitor:t('Браузер','Browser'),board:t('Референсы','References'),journal:t('Общий чат','Team chat')});
 
   function layout(){
     language=getLanguage();
+    office?.dispose();
     root.innerHTML='<header class="ob-top"><h1>'+t('Агенты','Agents')+'</h1><span class="ob-shift" data-ob-shift></span><span class="ob-spacer"></span>'+
       action('settings',t('Настройки смены','Shift settings'))+action('pause',t('Пауза','Pause'))+action('stop',t('Стоп','Stop'))+
       action('start',t('Начать смену','Start shift'),'','ob-primary')+'</header>'+
@@ -65,13 +68,17 @@ export function createObservatoryView(store,ui){
       '<label class="ob-checkbox"><input type="checkbox" data-ob-manual>'+t('Выбирать материалы вручную','Select materials manually')+'</label>'+
       '<button type="submit" data-ob-act="enqueue">'+t('Добавить в очередь','Add to queue')+'</button></form>'+
       '<h2>'+t('Очередь заданий','Task queue')+'</h2><div data-ob-jobs></div></aside>'+
-      '<main class="ob-work"><nav class="ob-tabs" data-ob-tabs></nav><section data-ob-pane></section></main>'+
+      '<main class="ob-work"><nav class="ob-tabs" data-ob-tabs></nav><div class="ob-map-work" data-ob-map-work>'+
+      '<div data-ob-office></div><div data-ob-map-action hidden></div></div><section data-ob-pane hidden></section></main>'+
       '<aside class="ob-inspector"><h2>'+t('Инспектор агента','Agent inspector')+'</h2><div data-ob-profile></div>'+
       '<h2>'+t('Статистика','Statistics')+'</h2><div class="ob-metrics" data-ob-metrics></div><div data-ob-drill></div>'+
       '<h2>'+t('Находки','Findings')+'</h2><div data-ob-findings></div></aside></div><div data-ob-error role="alert" hidden></div>';
     field('[data-ob-task]').value=draft.task;
     field('[data-ob-url]').value=draft.url;
     field('[data-ob-manual]').checked=draft.manual;
+    office=createAgentOffice(field('[data-ob-office]'),{onAgent(id){
+      if(core){switchRole(id,core.snapshot());tab='map';refresh();}
+    }});
   }
   function selectJob(id,selectRole=true){
     const job=core.snapshot().jobs.find(j=>j.id===id);
@@ -165,6 +172,8 @@ export function createObservatoryView(store,ui){
         action('scroll-up','↑','title="'+t('Прокрутить вверх','Scroll up')+'"')+action('scroll-down','↓','title="'+t('Прокрутить вниз','Scroll down')+'"')+
         '</div></div><section data-ob-task-details></section>';
     }
+    // While choosing a point, show only the original photo with its coordinate overlay.
+    field('.ob-monitor').hidden=marked;
     showFrame(s,j);
     field('[data-ob-act="show-browser"]').disabled=!j || (!j.sourceUrl && !j.url && !j.screenshot && !alive(j));
     const canScroll=j?.id===s.activeId && ['select','searchSelect'].includes(j.stage);
@@ -267,7 +276,18 @@ export function createObservatoryView(store,ui){
     const s=core.snapshot(),j=focusJob(s);
     if(follow && j?.currentRole)role=j.currentRole;
     updateButtons(s,j);inspector(s,j);
-    if(tab==='board')board(s);else if(tab==='journal')journal(s,j);else monitor(s,j);
+    const mapView=tab==='map';
+    field('[data-ob-map-work]').hidden=!mapView;
+    field('[data-ob-pane]').hidden=mapView;
+    if(mapView){
+      office.render(s,role,officeArt ?? null);
+      const waiting=s.jobs.find(task=>task.id===s.activeId && task.status==='waiting');
+      field('[data-ob-map-action]').hidden=!waiting || s.paused;
+      if(waiting)set('[data-ob-map-action]',action('choose-material',waiting.stage==='searchSelect'?t('Выбрать источник','Choose a source'):t('Выбрать фотографию','Choose a photo')));
+    }else{
+      office.hide();
+      if(tab==='board')board(s);else if(tab==='journal')journal(s,j);else monitor(s,j);
+    }
   }
   function refresh(){if(host && !raf)raf=requestAnimationFrame(render);}
   function settings(){
@@ -306,8 +326,9 @@ export function createObservatoryView(store,ui){
   }
   function reset(){
     epoch++;clearTimeout(frameTimer);frameTimer=0;reading=null;recentFrames.clear();
+    office?.dispose();office=null;
     unsubscribe?.();unsubscribe=null;core?.dispose();core=null;host=null;root.remove();
-    language=null;role='collector';tab='monitor';metric='';jobId='';marked=false;mapFilter='';notePoint=null;follow=true;
+    language=null;role='collector';tab='map';metric='';jobId='';marked=false;mapFilter='';notePoint=null;follow=true;
     Object.assign(draft,{task:'',url:'',manual:false,chat:'',note:''});
     cancelAnimationFrame(raf);raf=0;
   }
@@ -331,13 +352,13 @@ export function createObservatoryView(store,ui){
         if(!url && /^https:\/\/\S+$/i.test(task)) {url=task;task='';}
         if(url && !task)task=t('Изучить источник','Study source')+' · '+urlHost(url);
         const id=core.enqueue({task,url,manual:draft.manual});
-        jobId=id;tab='monitor';draft.task=draft.url='';field('[data-ob-task]').value='';field('[data-ob-url]').value='';
+        jobId=id;if(tab!=='map')tab='monitor';draft.task=draft.url='';field('[data-ob-task]').value='';field('[data-ob-url]').value='';
       }else{core.postMessage(field('[data-ob-chat-job]').value,draft.chat.trim());draft.chat='';field('[data-ob-chat]').value='';}
       refresh();
     }catch(err){feedback(err);}
   };
   root.onclick=async event=>{
-    if(!core || event.target.closest('dialog'))return;
+    if(!core || event.target.closest('dialog,[data-ob-office]'))return;
     const btn=event.target.closest('button'), s=core.snapshot(), j=focusJob(s);
     try{
       if(marked && j && event.target.matches('[data-ob-image]')){
@@ -348,12 +369,18 @@ export function createObservatoryView(store,ui){
       feedback('');
       const act=btn.dataset.obAct;
       if(act in mainTabs()){tab=act;refresh();return;}
-      if(btn.hasAttribute('data-ob-agent')){switchRole(btn.dataset.obAgent,s);refresh();return;}
+      if(btn.hasAttribute('data-ob-agent')){
+        const mapView=tab==='map';
+        switchRole(btn.dataset.obAgent,s);
+        if(mapView){tab='map';office.focusAgent?.(role);}
+        refresh();return;
+      }
       if(btn.hasAttribute('data-ob-job')){selectJob(btn.dataset.obJob);refresh();return;}
       if(btn.hasAttribute('data-ob-stat')){metric=metric===btn.dataset.obStat?'':btn.dataset.obStat;refresh();return;}
       if(btn.hasAttribute('data-ob-link')){await core.chooseSource(j.links[Number(btn.dataset.obLink)].url);}
       if(btn.hasAttribute('data-ob-photo')){await core.chooseImage(j.images[Number(btn.dataset.obPhoto)].url);}
       switch(act){
+        case 'choose-material':if(s.activeId){selectJob(s.activeId);role='collector';}break;
         case 'settings':settings();break;
         case 'start':jobId='';follow=true;await core.start();break;
         case 'stop':await core.stop();break;
@@ -383,7 +410,11 @@ export function createObservatoryView(store,ui){
           if(!response?.ok)throw Error(response?.error || t('Окно недоступно','Window unavailable'));
           break;
         }
-        case 'mark':marked=!marked;notePoint=null;draft.note='';break;
+        case 'mark':
+          marked=!marked;notePoint=null;draft.note='';
+          monitor(s,j);
+          if(marked)field('.ob-photo-wrap[data-marking="true"]')?.scrollIntoView({block:'nearest'});
+          return;
         case 'save-note':{
           const map=field('[data-ob-map]').value;
           if(!map || !notePoint || !draft.note.trim())throw Error(t('Выбери точку, локацию и введи текст.','Choose a point, a location and enter a note.'));
@@ -401,11 +432,12 @@ export function createObservatoryView(store,ui){
         core=createObservatory({store,getSettings:()=>ui.settings,browser:window.sf.observatory,ai:window.sf.ai,onChange:refresh});
         unsubscribe=window.sf.observatory.onEvent?.(receiveFrame);
         loadPortraits().then(refresh);
+        if(!officeArt)window.sf.agentOfficeArt?.().then(art=>{officeArt=art || {};refresh();}).catch(()=>{});
       }
       if(root.parentElement!==target)target.replaceChildren(root);
       render();
     },
-    hide(){host=null;clearTimeout(frameTimer);frameTimer=0;root.remove();},
+    hide(){host=null;office?.hide();clearTimeout(frameTimer);frameTimer=0;root.remove();},
     refresh,reset,
     forLocation(id){mapFilter=id;tab='board';refresh();},
   };
