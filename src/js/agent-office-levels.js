@@ -23,41 +23,10 @@ function edgeIndex(grid,x,y,kinds) {
   return row*3+col;
 }
 
-const personalProps={
-  planter:{atlas:'interior',rect:[167,713,18,31],tile:28,w:1.25,h:2},
-  boxwood:{atlas:'interior',rect:[193,722,14,23],tile:5,w:1,h:1.5},
-  palm:{atlas:'interior',rect:[213,704,23,31],tile:28,w:1.5,h:2},
-  bench:{atlas:'interior',rect:[65,497,30,14],tile:45,w:2,h:.93},
-  flowerbed:{atlas:'furniture',rect:[438,403,20,28],tile:5,w:1.25,h:1.75},
-  redFlowers:{atlas:'furniture',rect:[436,355,9,13],tile:29,w:.7,h:1},
-  whiteFlowers:{atlas:'furniture',rect:[436,338,9,14],tile:2,w:.7,h:1},
-  fern:{atlas:'furniture',rect:[449,309,15,27],tile:28,w:1,h:1.7},
-  books:{atlas:'furniture',rect:[178,58,28,38],tile:207,w:2,h:2.25},
-  monitor:{atlas:'furniture',rect:[372,375,24,19],tile:187,w:1.45,h:1.15}
-};
 function prop(x,y,id,blocked=true){return {x,y,tile:id,blocked};}
-function placed(kind,x,y){return {x,y,...personalProps[kind],blocked:true};}
 
-function plantKitchenGarden(ground,tiles,props) {
-  // The growing row in the pumpkin atlas runs from first leaves to mature fruit.
-  // Keep a gap in the fence on the eastern side for the path from dispatch.
-  for(let y=13;y<15;y++)for(let x=4;x<8;x++)ground[y][x]='c';
-  tiles.c={tile:0,blocked:true};
-  for(const y of [13,14.05])for(const x of [3.75,5.87]){
-    props.push({x,y,w:2.12,h:1.05,atlas:'soil',rect:[1254,102,276,276],tile:25,blocked:false,zBias:-2});
-  }
-  for(const [column,stage] of [2,3,4,5].entries()){
-    props.push({x:3.96+column*1.04,y:13.04,w:.86,h:.86,atlas:'pumpkins',
-      rect:[stage*16,16,16,16],tile:stage<3?5:stage===3?2:29,blocked:false});
-  }
-  for(const [column,kind] of ['fern','redFlowers','whiteFlowers','fern'].entries()){
-    const crop=personalProps[kind];
-    props.push({...crop,x:3.97+column*1.04,y:14.76-crop.h,blocked:false,zBias:.4});
-  }
-  props.push(prop(3,13,68),prop(3,14,56),prop(3,15,68),prop(4,15,45),prop(5,15,45),prop(6,15,45),prop(7,15,46));
-}
 // Each optional façade uses intact wall boards, glazing and doors from the owner's atlases.
-// A wall tile retains its bundled equivalent; façade ornaments appear only with their atlas.
+// A wall tile retains its bundled equivalent when the personal atlas is absent.
 const shopFronts={
   queue:   {wall:176,window:[115,391,25,20],door:[113,139,14,21]},
   browser: {wall:208,window:[147,391,25,20],door:[176,387,32,28]},
@@ -67,20 +36,17 @@ const shopFronts={
 };
 function dressFront(b,props) {
   const front=shopFronts[b.id],bottom=b.y+b.h;
-  function mount(atlas,rect,x,foot,w,h=w*rect[3]/rect[2]){
-    props.push({x,y:foot-h,w,h,rect,atlas,atlasOnly:true,blocked:false,zBias:bottom-foot+.25});
+  function mount(rect,x,foot,w){
+    const h=w*rect[3]/rect[2];
+    props.push({x,y:foot-h,w,h,rect,atlas:'interior',atlasOnly:true,blocked:false,zBias:bottom-foot+.25});
   }
   // Glazing sits between the eaves and the sill, with the entry aligned to its walkable cell.
   const wide=front.door[2]>16;
   const doorWidth=wide?1.72:.96,doorX=b.door+.5-doorWidth/2;
   const ledge=bottom-.43;
-  mount('interior',front.window,(b.x+.8+doorX)/2-.64,ledge,1.28);
-  mount('interior',front.window,(doorX+doorWidth+b.x+b.w)/2-.61,ledge,1.22);
-  mount('interior',front.door,doorX,bottom,doorWidth);
-  if(b.id==='queue')mount('interior',[210,647,28,23],b.x+.06,bottom-.64,.84);
-  if(b.id==='browser')mount('furniture',[339,371,10,9],b.x+.12,bottom-.9,.67);
-  if(b.id==='analysis')mount('interior',[6,394,21,14],b.x+.05,bottom-.73,.84);
-  if(b.id==='review')mount('furniture',[436,355,9,13],b.x+1.33,bottom,.57);
+  mount(front.window,(b.x+.8+doorX)/2-.64,ledge,1.28);
+  mount(front.window,(doorX+doorWidth+b.x+b.w)/2-.61,ledge,1.22);
+  mount(front.door,doorX,bottom,doorWidth);
 }
 function paintHouse(b,ground,props) {
   const stone=b.roof==='stone',slate=b.roof==='slate',roof=slate?48:52;
@@ -131,8 +97,8 @@ function paintHouse(b,ground,props) {
 
 function createDistrict() {
   const road=id=>({tile:id,preferred:true});
-  const w=38,h=26,land=grid(w,h,'g'),props=[],tiles={g:tile(0),v:tile(1),f:tile(2),p:road(25),
-    u:{...road(180),atlas:'interior',rect:[66,498,11,8]},S:road(43)};
+  const w=38,h=26,land=grid(w,h,'g'),props=[],tiles={g:tile(0),p:road(25),
+    u:{...road(180),atlas:'interior',rect:[66,498,11,8]}};
   const banks=[[10,13],[10,13],[10,13],[10,13],[10,14],[11,14],[11,14],[11,15],[12,15],[12,15],[12,15],[12,15],[12,15],[12,15],[12,15],[11,15],[11,14],[11,14],[11,14],[12,14],[12,15],[12,15],[12,15],[12,15],[12,15],[12,15]];
   for(let y=0;y<h;y++)for(let x=banks[y][0];x<=banks[y][1];x++)land[y][x]='~';
   const pave=(x,y)=>{land[y][x]=land[y][x]==='~'?'u':'p';};
@@ -150,37 +116,12 @@ function createDistrict() {
   for(const y of [10,13,21,24]){
     for(let x=12;x<=15;x++)props.push(prop(x,y,x===12?44:x===15?46:45));
   }
-  // Tree shade follows the banks and lawns. These are texture variants of ordinary
-  // grass, so they never change the walking surface, bridge, or doorway underneath.
-  const glades=[
-    {top:0,rows:[[0,4],[0,4],[0,3],[0,2],[0,2]]},
-    {top:4,rows:[[23,26],[23,27],[24,27],[23,27],[23,26]]},
-    {top:13,rows:[[29,35],[27,36],[26,37],[26,37],[27,37],[29,37],[31,36]]},
-    {top:16,rows:[[0,1],[0,2],[0,3],[0,3],[0,3],[0,2]]},
-    {top:24,rows:[[15,20],[15,20]]}
-  ];
-  for(const {top,rows} of glades)rows.forEach(([left,right],i)=>{
-    for(let x=left;x<=right;x++)if(land[top+i][x]==='g')land[top+i][x]='h';
-  });
-  for(const [left,top,width,height] of [[15,16,4,4],[28,0,6,3]]){
-    for(let y=top;y<top+height;y++)for(let x=left;x<left+width;x++){
-      if(land[y][x]==='g')land[y][x]='t';
-    }
-  }
   const roadChar='ABCDEFGHI',waterChar='012345678';
-  const shadeChar='JKLMNOPQR',terraceChar='jklmnoqrs',plazaChar='TUVWXYZ!@';
-  for(let i=0;i<9;i++){
-    tiles[shadeChar[i]]={tile:0,outdoorTile:216+i};
-    tiles[terraceChar[i]]={tile:0,outdoorTile:196+i};
-    tiles[plazaChar[i]]={tile:43,outdoorTile:roadTiles[i],preferred:true};
-  }
   roadTiles.forEach((id,i)=>{tiles[roadChar[i]]=road(id);});
   waterTiles.forEach((id,i)=>{tiles[waterChar[i]]=tile(id,true);});
   const ground=land.map((row,y)=>row.map((v,x)=>{
-    if(v==='p' || v==='S')return (v==='p'?roadChar:plazaChar)[edgeIndex(land,x,y,'pSu')];
+    if(v==='p' || v==='S')return roadChar[edgeIndex(land,x,y,'pSu')];
     if(v==='~')return waterChar[edgeIndex(land,x,y,'~u')];
-    if(v==='h')return shadeChar[edgeIndex(land,x,y,'h')];
-    if(v==='t')return terraceChar[edgeIndex(land,x,y,'t')];
     return v;
   }));
   // Large tree canopies use matching corners from the original atlas.
@@ -193,14 +134,6 @@ function createDistrict() {
     }
   }
   for(const [x,y,autumn] of [[0,0],[1,5,true],[0,8],[6,0],[15,0],[24,0,true],[26,5],[34,0],[35,5],[0,14],[8,13],[22,15,true],[34,17],[34,24,true],[2,24],[16,24]])oak(x,y,autumn);
-  for(const [x,y,id] of [[2,2,28],[1,3,4],[8,8,5],[9,1,28],[16,8,5],[25,3,4],[27,1,28],[36,7,5],[36,10,28],[35,14,4],[34,15,5],[36,21,28],[1,18,4],[1,21,5],[22,21,5],[23,23,28],[18,18,4],[24,19,28],[10,24,4],[8,24,5],[18,0,5],[37,2,28],[2,9,5],[25,14,5]])props.push(prop(x,y,id));
-  for(const [x,y] of [[2,7],[4,8],[8,9],[3,13],[4,14],[25,9],[25,13],[28,10],[32,10],[16,7],[22,7],[24,22],[25,23],[34,19],[1,16],[10,16],[18,15],[5,24],[8,21],[10,2],[36,4]])if(ground[y][x]==='g')ground[y][x]='f';
-  for(const [x,y] of [[2,1],[2,8],[5,9],[7,10],[9,14],[10,8],[15,4],[16,15],[16,19],[17,7],[17,23],[21,17],[23,7],[24,8],[27,10],[29,14],[32,21],[33,14],[35,13],[1,19],[2,15],[5,21],[6,24],[9,25],[31,23],[37,11],[34,8],[27,21]])if(ground[y][x]==='g')ground[y][x]='v';
-  for(const [x,y,kind] of [[3,7,'planter'],[8,7,'boxwood'],[18,7,'bench'],[17,15,'planter'],[23,14,'boxwood'],[33,8,'planter'],[3,21,'boxwood'],[23,9,'bench'],[32,21,'planter']])props.push(placed(kind,x,y));
-  for(const [x,y,kind] of [[18,5,'flowerbed'],[22,5,'flowerbed'],[28,8,'whiteFlowers'],[29,8,'whiteFlowers'],[34,8,'redFlowers'],[4,7,'redFlowers'],[7,7,'whiteFlowers'],[26,20,'fern'],[32,14,'flowerbed'],[24,13,'fern'],[8,21,'redFlowers'],[9,21,'redFlowers']])props.push(placed(kind,x,y));
-  props.push(prop(20,10,104),prop(18,12,83));
-  for(const [x,y] of [[9,8],[15,16],[25,8],[33,14],[9,19]])props.push({...prop(x,y,4),outdoorTile:239});
-  plantKitchenGarden(ground,tiles,props);
   for(const b of buildings)paintHouse(b,ground,props);
   const doors=buildings.map(b=>({x:b.door,y:b.y+b.h-1,to:b.id,arrival:[7,8],hit:{x:b.x,y:b.y,w:b.w,h:b.h}}));
   return pack('district',['Мастерские у реки','Riverside workshops'],ground,props,doors,tiles);
